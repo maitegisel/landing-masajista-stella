@@ -1,12 +1,12 @@
 // Reglas compartidas (cliente y servidor) de SM Masajista. Horario de Mendoza (UTC-3, sin cambio horario).
-export const SERVICES = [
-  { name: 'Masaje tailandés', min: 45, price: 22 },
-  { name: 'Masajes estéticos', min: 30, price: 15 },
-  { name: 'Drenaje linfático corporal', min: 60, price: 35 },
-  { name: 'Masajes holísticos', min: 90, price: 65 },
-  { name: 'Masajes descontracturantes y sedativos', min: 45, price: 30 },
-  { name: 'Reflexología podal', min: 30, price: 25 },
-] as const;
+/** Servicio del catálogo (lo que ve el público). Precio en centavos. */
+export type Svc = { id: string; name: string; description: string; priceCents: number; min: number };
+
+/** Precio en euros: «€22» o «€22,50». */
+export const money = (cents: number) => {
+  const v = cents / 100;
+  return `€${Number.isInteger(v) ? v : v.toFixed(2).replace('.', ',')}`;
+};
 
 export const STATES = ['Pendiente', 'Confirmada', 'Completada', 'Cancelada', 'No show'] as const;
 export type Status = (typeof STATES)[number];
@@ -16,7 +16,7 @@ export const PHONE = '2613 423844';
 export const PHONE_TEL = '+542613423844';
 
 /** Duración ocupada: se redondea a tramos de 30 min. */
-export const blockMin = (service: number) => Math.ceil(SERVICES[service].min / 30) * 30;
+export const blockMin = (min: number) => Math.ceil(min / 30) * 30;
 
 /** Hora actual en Mendoza. */
 export function nowMendoza() {
@@ -45,9 +45,9 @@ export function windows(date: string): [number, number][] {
 }
 
 /** Horarios de inicio posibles para un servicio; `taken` = tramos de 30 min ya ocupados ese día. */
-export function daySlots(date: string, service: number, taken: readonly number[]) {
+export function daySlots(date: string, min: number, taken: readonly number[]) {
   const now = nowMendoza();
-  const block = blockMin(service);
+  const block = blockMin(min);
   return windows(date).flatMap(([a, b]) =>
     Array.from({ length: (b - a) / 30 }, (_, j) => {
       const t = a + j * 30;
@@ -58,8 +58,8 @@ export function daySlots(date: string, service: number, taken: readonly number[]
   );
 }
 
-export const cells = (start: number, service: number) =>
-  Array.from({ length: blockMin(service) / 30 }, (_, i) => start + i * 30);
+export const cells = (start: number, min: number) =>
+  Array.from({ length: blockMin(min) / 30 }, (_, i) => start + i * 30);
 
 /** Cuántos días hacia delante se puede reservar. */
 export const MAX_DAYS_AHEAD = 90;

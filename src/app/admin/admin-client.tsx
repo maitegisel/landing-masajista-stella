@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react';
 
 import { setBookingStatus } from '@/app/reservar/actions';
 import { btn, card, cap, field, ring, StatusBadge } from '@/components/sm-ui';
-import { formatDate, formatTime, SERVICES, STATES } from '@/lib/booking';
+import { formatDate, formatTime, money, STATES } from '@/lib/booking';
 
 export type Row = {
   id: string;
-  service: number;
+  serviceName: string;
+  serviceMin: number;
+  servicePriceCents: number;
   date: string;
   startMin: number;
   name: string;
@@ -41,7 +43,6 @@ function Entry({ r, showDate }: { r: Row; showDate: boolean }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => setValue(r.status), [r.status]);
-  const sv = SERVICES[r.service];
 
   async function change(next: string) {
     setValue(next);
@@ -73,7 +74,7 @@ function Entry({ r, showDate }: { r: Row; showDate: boolean }) {
           </span>
           <span className="mt-0.5 block text-sm text-stone-600">
             {showDate ? `${cap(formatDate(r.date))} · ` : ''}
-            {sv.name} · {sv.min} min · €{sv.price}
+            {r.serviceName} · {r.serviceMin} min · {money(r.servicePriceCents)}
           </span>
         </span>
         <span aria-hidden className="mt-1 text-stone-400 transition-transform group-open:rotate-180">
@@ -126,7 +127,7 @@ const csvCell = (v: string | number) => {
 function exportCsv(rows: Row[]) {
   const head = ['Fecha', 'Hora', 'Nombre', 'Teléfono', 'Servicio', 'Duración (min)', 'Precio (€)', 'Estado', 'Nota'];
   const lines = rows.map((r) =>
-    [r.date, formatTime(r.startMin), r.name, r.phone, SERVICES[r.service].name, SERVICES[r.service].min, SERVICES[r.service].price, r.status, r.note]
+    [r.date, formatTime(r.startMin), r.name, r.phone, r.serviceName, r.serviceMin, r.servicePriceCents / 100, r.status, r.note]
       .map(csvCell)
       .join(','),
   );

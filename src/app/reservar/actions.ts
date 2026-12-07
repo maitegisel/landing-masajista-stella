@@ -1,14 +1,14 @@
 'use server';
 
-import { and, between, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, between, eq, inArray, isNull, or } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
 import { db } from '@/db';
-import { bookings, bookingSlots } from '@/db/schema';
+import { bookings, bookingSlots, services } from '@/db/schema';
 import { currentSession } from '@/lib/auth';
 import { isAdmin } from '@/lib/admin';
 import {
-  cells, daySlots, digits, isActive, MAX_DAYS_AHEAD, nowMendoza, SERVICES, shiftDate, STATES, blockMin,
+  cells, daySlots, digits, isActive, MAX_DAYS_AHEAD, nowMendoza, shiftDate, STATES, blockMin, type Svc,
 } from '@/lib/booking';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -18,7 +18,15 @@ function newCode() {
 }
 const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 
-export type PublicBooking = { service: number; date: string; startMin: number; status: string };
+export type PublicBooking = { serviceName: string; priceCents: number; min: number; date: string; startMin: number; status: string };
+
+/** Catálogo público: solo servicios activos y no eliminados. */
+export async function getActiveServices(): Promise<Svc[]> {
+  const rows = await db.select().from(services)
+    .where(and(isNull(services.deletedAt), eq(services.isActive, true)))
+    .orderBy(asc(services.sortOrder), asc(services.createdAt)).limit(100);
+  return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, priceCents: r.priceCents, min: r.durationMinutes }));
+}
 
 /** Tramos ocupados entre dos fechas (público: solo horas, sin datos personales). */
 export async function getTakenSlots(from: string, to: string): Promise<Record<string, number[]>> {
@@ -38,17 +46,21 @@ export type CreateResult =
   | { ok: false; error: 'invalid' | 'taken' | 'duplicate'; message: string };
 
 export async function createBooking(input: {
-  service: number; date: string; startMin: number; name: string; phone: string; note?: string;
+  serviceId: string; date: string; startMin: number; name: string; phone: string; note?: string;
 }): Promise<CreateResult> {
   const name = String(input.name ?? '').trim().slice(0, 100);
   const phone = digits(input.phone ?? '');
   const note = String(input.note ?? '').trim().slice(0, 300);
-  const { service, date, startMin } = input;
-  if (!name || phone.length < 9 || phone.length > 15 || !Number.isInteger(service) || !SERVICES[service] || !isDate(date) || !Number.isInteger(startMin))
+  const { serviceId, date, startMin } = input;
+  if (!name || phone.length < 9 || phone.length > 15 || typeof serviceId !== 'string' || !isDate(date) || !Number.isInteger(startMin))
     return { ok: false, error: 'invalid', message: 'Revisá los datos: nombre y al menos 9 dígitos de teléfono.' };
+  const [svc] = await db.select().from(services)
+    .where(and(eq(services.id, serviceId), isNull(services.deletedAt), eq(services.isActive, true))).limit(1);
+  if (!svc) return { ok: false, error: 'invalid', message: 'Ese servicio ya no está disponible. Elegí otro.' };
+  const min = svc.durationMinutes;
   const now = nowMendoza();
   if (date > shiftDate(now.date, MAX_DAYS_AHEAD)) return { ok: false, error: 'invalid', message: 'Fecha demasiado lejana.' };
-  const free = daySlots(date, service, []).some((s) => s.t === startMin && s.ok);
+  const free = daySlots(date, min, []).some((s) => s.t === startMin && s.ok);
   if (!free) return { ok: false, error: 'taken', message: 'Ese horario ya no está disponible.' };
 
   const id = crypto.randomUUID();
@@ -57,8 +69,8 @@ export async function createBooking(input: {
   try {
     // Atómico: si un tramo ya está ocupado (clave primaria) o el teléfono ya tiene cita activa (índice único), no se guarda nada.
     await db.batch([
-      db.insert(bookings).values({ id, service, date, startMin, durMin: blockMin(service), name, phone, note, status: 'Pendiente', lookupCode: code, createdAt: ts, updatedAt: ts }),
-      db.insert(bookingSlots).values(cells(startMin, service).map((slotMin) => ({ date, slotMin, bookingId: id }))),
+      db.insert(bookings).values({ id, service: 0, serviceId, serviceName: svc.name, servicePriceCents: svc.priceCents, serviceMin: min, date, startMin, durMin: blockMin(min), name, phone, note, status: 'Pendiente', lookupCode: code, createdAt: ts, updatedAt: ts }),
+      db.insert(bookingSlots).values(cells(startMin, min).map((slotMin) => ({ date, slotMin, bookingId: id }))),
     ]);
   } catch (err) {
     const dup = await db.select({ id: bookings.id }).from(bookings)
@@ -82,7 +94,7 @@ export async function lookupBooking(phoneRaw: string, codeRaw: string): Promise<
   if (!match) return null;
   const [r] = await db.select().from(bookings)
     .where(and(match, inArray(bookings.status, ['Pendiente', 'Confirmada']))).orderBy(bookings.date, bookings.startMin).limit(1);
-  return r ? { service: r.service, date: r.date, startMin: r.startMin, status: r.status } : null;
+  return r ? { serviceName: r.serviceName, priceCents: r.servicePriceCents, min: r.serviceMin, date: r.date, startMin: r.startMin, status: r.status } : null;
 }
 
 async function requireAdmin() {
@@ -98,7 +110,7 @@ export async function setBookingStatus(id: string, status: string): Promise<{ ok
   const upd = db.update(bookings).set({ status, updatedAt: new Date() }).where(eq(bookings.id, id));
   try {
     if (isActive(status) && !isActive(r.status)) {
-      await db.batch([upd, db.insert(bookingSlots).values(cells(r.startMin, r.service).map((slotMin) => ({ date: r.date, slotMin, bookingId: id })))]);
+      await db.batch([upd, db.insert(bookingSlots).values(cells(r.startMin, r.serviceMin).map((slotMin) => ({ date: r.date, slotMin, bookingId: id })))]);
     } else if (!isActive(status) && isActive(r.status)) {
       await db.batch([upd, db.delete(bookingSlots).where(eq(bookingSlots.bookingId, id))]);
     } else {

@@ -3,19 +3,22 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
-import { AutoRefresh, EntryList, ReservasPanel, type Row } from './admin-client';
+import { EntryList, ReservasPanel, type Row } from './admin-client';
 import { db } from '@/db';
 import { bookings } from '@/db/schema';
 import { btn, btnPrimary, card, cap, ring } from '@/components/sm-ui';
 import { isAdmin } from '@/lib/admin';
-import { formatDate, nowMendoza, parseDate, SERVICES, shiftDate, STATES, weekday } from '@/lib/booking';
+import { Denied, AdminShell as Shell } from './shell';
+import { formatDate, money, nowMendoza, parseDate, shiftDate, STATES, weekday } from '@/lib/booking';
 import { loadPage } from '@/lib/load-page';
 
 export const metadata: Metadata = { title: 'Panel de Stella', robots: { index: false, follow: false } };
 
 const cols = {
   id: bookings.id,
-  service: bookings.service,
+  serviceName: bookings.serviceName,
+  serviceMin: bookings.serviceMin,
+  servicePriceCents: bookings.servicePriceCents,
   date: bookings.date,
   startMin: bookings.startMin,
   name: bookings.name,
@@ -26,64 +29,14 @@ const cols = {
 const isDate = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const counted = (st: string) => st !== 'Cancelada' && st !== 'No show';
-const euros = (rows: { service: number }[]) => rows.reduce((a, r) => a + SERVICES[r.service].price, 0);
-
-function Denied() {
-  return (
-    <main className="mx-auto max-w-[760px] px-5 py-10">
-      <section className={`${card} text-center`}>
-        <h1 className="text-3xl">No tenés acceso a este panel</h1>
-        <p className="mt-2 text-stone-700">
-          El panel es solo para Stella. Si sos ella, ingresá con el correo de administración y confirmá ese correo desde
-          tu cuenta.
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link className={`${btn} inline-block`} href="/">
-            Ir al inicio
-          </Link>
-          <Link className={`${btnPrimary} inline-block !w-auto px-6`} href="/account">
-            Mi cuenta
-          </Link>
-        </div>
-      </section>
-    </main>
-  );
-}
-
-const tabs = [
-  ['agenda', 'Agenda'],
-  ['reservas', 'Reservas'],
-  ['semana', 'Semana'],
-] as const;
-
-function Shell({ tab, children }: { tab: string; children: React.ReactNode }) {
-  return (
-    <main className="mx-auto max-w-[760px] px-5 py-6">
-      <AutoRefresh />
-      <h1 className="text-3xl">Hola, Stella 👋</h1>
-      <nav aria-label="Secciones del panel" className="mt-4 grid grid-cols-3 gap-2">
-        {tabs.map(([k, label]) => (
-          <Link
-            aria-current={tab === k ? 'page' : undefined}
-            className={`rounded-xl border px-3 py-3 text-center font-medium transition-colors ${ring} ${tab === k ? 'border-brand bg-brand text-white' : 'border-line bg-white hover:bg-blush'}`}
-            href={`/admin?tab=${k}`}
-            key={k}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-      {children}
-    </main>
-  );
-}
+const euros = (rows: { servicePriceCents: number }[]) => money(rows.reduce((a, r) => a + r.servicePriceCents, 0));
 
 const navBtn = `${btn} min-w-12 text-center`;
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const today = nowMendoza().date;
-  const tab = (['agenda', 'reservas', 'semana'] as const).find((t) => t === one(sp.tab)) ?? 'agenda';
+  const tab = (['agenda', 'reservas', 'metricas'] as const).find((t) => t === (one(sp.tab) === 'semana' ? 'metricas' : one(sp.tab))) ?? 'agenda';
   const dayParam = one(sp.day);
   const day = isDate(dayParam) ? dayParam : today;
 
@@ -112,7 +65,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </div>
         <div className={`${card} mt-3`}>
           <span className="font-display text-2xl text-plum">{valid.length}</span> {valid.length === 1 ? 'cita' : 'citas'} ·{' '}
-          <span className="font-display text-2xl text-plum">€{euros(valid)}</span> estimados
+          <span className="font-display text-2xl text-plum">{euros(valid)}</span> estimados
         </div>
         <div className="mt-3">
           {rows.length ? <EntryList rows={rows} /> : <p className={`${card} text-stone-600`}>No hay citas este día.</p>}
@@ -145,7 +98,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  // Semana: martes a sábado (los días de atención) de la semana que contiene `day`.
+  // Métricas: martes a sábado (los días de atención) de la semana que contiene `day`.
   const tue = shiftDate(day, -((weekday(day) + 6) % 7) + 1);
   const sat = shiftDate(tue, 4);
   const days = [0, 1, 2, 3, 4].map((i) => shiftDate(tue, i));
@@ -160,8 +113,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!isAdmin(user)) return <Denied />;
   const week = data[0];
   const ok = week.filter((r) => counted(r.status));
-  const counts = SERVICES.map((_, i) => ok.filter((r) => r.service === i).length);
-  const top = ok.length ? SERVICES[counts.indexOf(Math.max(...counts))].name : 'Sin datos';
+  const tally = new Map<string, number>();
+  for (const r of ok) tally.set(r.serviceName, (tally.get(r.serviceName) ?? 0) + 1);
+  const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Sin datos';
   const noShow = week.length ? Math.round((100 * week.filter((r) => r.status === 'No show').length) / week.length) : 0;
   const dn = (x: string) => parseDate(x).getUTCDate();
   const mo = (x: string) => parseDate(x).toLocaleDateString('es-AR', { month: 'long', timeZone: 'UTC' });
@@ -169,14 +123,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <Shell tab={tab}>
       <div className={`${card} mt-3 flex items-center justify-between gap-2`}>
-        <Link aria-label="Semana anterior" className={navBtn} href={`/admin?tab=semana&day=${shiftDate(tue, -7)}`}>
+        <Link aria-label="Semana anterior" className={navBtn} href={`/admin?tab=metricas&day=${shiftDate(tue, -7)}`}>
           ←
         </Link>
         <b className="min-w-0 flex-1 text-center leading-tight">Semana del {label}</b>
-        <Link className={navBtn} href="/admin?tab=semana">
+        <Link className={navBtn} href="/admin?tab=metricas">
           Hoy
         </Link>
-        <Link aria-label="Semana siguiente" className={navBtn} href={`/admin?tab=semana&day=${shiftDate(tue, 7)}`}>
+        <Link aria-label="Semana siguiente" className={navBtn} href={`/admin?tab=metricas&day=${shiftDate(tue, 7)}`}>
           →
         </Link>
       </div>
@@ -187,7 +141,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <p className="text-sm text-stone-600">{ok.length === 1 ? 'cita' : 'citas'}</p>
           </div>
           <div>
-            <p className="font-display text-3xl text-plum">€{euros(ok)}</p>
+            <p className="font-display text-3xl text-plum">{euros(ok)}</p>
             <p className="text-sm text-stone-600">estimados</p>
           </div>
         </div>
@@ -236,7 +190,7 @@ function db_list(from: string, to: string, status: string) {
 }
 function db_week(a: string, b: string) {
   return db
-    .select({ service: bookings.service, date: bookings.date, status: bookings.status })
+    .select({ serviceName: bookings.serviceName, servicePriceCents: bookings.servicePriceCents, date: bookings.date, status: bookings.status })
     .from(bookings)
     .where(between(bookings.date, a, b))
     .limit(1000);

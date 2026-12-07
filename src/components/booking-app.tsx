@@ -5,11 +5,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createBooking, getTakenSlots, lookupBooking, type PublicBooking } from '@/app/reservar/actions';
 import { btn, btnPrimary, card, cap, field, ring, selectedCls, StatusBadge } from '@/components/sm-ui';
 import {
-  daySlots, formatDate, formatTime, MAX_DAYS_AHEAD, nowMendoza, parseDate, PHONE, PHONE_TEL, SERVICES, shiftDate, weekday,
+  daySlots, formatDate, formatTime, MAX_DAYS_AHEAD, nowMendoza, parseDate, money, PHONE, PHONE_TEL, shiftDate, weekday, type Svc,
 } from '@/lib/booking';
 
 type View = 'home' | 'booking' | 'success' | 'lookup';
-type Done = { id: string; code: string; service: number; date: string; startMin: number; name: string };
+type Done = { id: string; code: string; svcName: string; min: number; priceCents: number; date: string; startMin: number; name: string };
 
 const MAPS = 'https://maps.google.com/?q=Figueroa+Alcorta+747+Godoy+Cruz+Mendoza';
 const WEEK = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
@@ -29,12 +29,12 @@ const monthLabel = (mo: string) =>
 function downloadIcs(b: Done) {
   const [y, mo, da] = b.date.split('-').map(Number);
   const start = new Date(Date.UTC(y, mo - 1, da, 0, b.startMin + 180)); // Mendoza = UTC-3
-  const end = new Date(start.getTime() + SERVICES[b.service].min * 60_000);
+  const end = new Date(start.getTime() + b.min * 60_000);
   const f = (x: Date) => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const ics = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SM Masajista//ES', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
     `UID:${b.id}@smmasajista`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`,
-    `SUMMARY:${SERVICES[b.service].name} - SM Masajista`,
+    `SUMMARY:${b.svcName} - SM Masajista`,
     'LOCATION:Figueroa Alcorta 747\\, Godoy Cruz\\, Mendoza',
     `DESCRIPTION:Cita con Stella. Cambios o cancelaciones con 4 horas de anticipación: ${PHONE}.`,
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Tu cita en SM Masajista', 'TRIGGER:-PT2H', 'END:VALARM',
@@ -50,8 +50,7 @@ function downloadIcs(b: Done) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function Summary({ service, date, startMin, status }: { service: number; date: string; startMin: number; status?: string }) {
-  const sv = SERVICES[service];
+function Summary({ sv, date, startMin, status }: { sv: { name: string; min: number; priceCents: number }; date: string; startMin: number; status?: string }) {
   return (
     <div className={card}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -62,7 +61,7 @@ function Summary({ service, date, startMin, status }: { service: number; date: s
         {cap(formatDate(date))} · {formatTime(startMin)} hs
       </p>
       <p className="text-stone-600">
-        {sv.min} min · €{sv.price}
+        {sv.min} min · {money(sv.priceCents)}
       </p>
     </div>
   );
@@ -77,10 +76,12 @@ function Pin() {
   );
 }
 
-export function BookingApp() {
+export function BookingApp({ services }: { services: Svc[] }) {
   const [view, setView] = useState<View>('home');
   const [step, setStep] = useState(1);
-  const [s, setS] = useState(0);
+  const [sid, setSid] = useState('');
+  const svcSel = services.find((x) => x.id === sid) ?? services[0];
+  const s = svcSel?.min ?? 30;
   const [d, setD] = useState('');
   const [m, setM] = useState<number | null>(null);
   const [month, setMonth] = useState(() => nowMendoza().date.slice(0, 7));
@@ -148,8 +149,8 @@ export function BookingApp() {
   const today = nowMendoza().date;
   const maxDate = shiftDate(today, MAX_DAYS_AHEAD);
 
-  function pickService(i: number) {
-    setS(i);
+  function pickService(id: string) {
+    setSid(id);
     setD('');
     setM(null);
   }
@@ -177,9 +178,9 @@ export function BookingApp() {
         setNotice('Ese horario acaba de ser reservado. Elegí otro.');
         return;
       }
-      const r = await createBooking({ service: s, date: d, startMin: m, name, phone: form.phone, note: form.note });
+      const r = await createBooking({ serviceId: svcSel.id, date: d, startMin: m, name, phone: form.phone, note: form.note });
       if (r.ok) {
-        setLast({ id: r.id, code: r.code, service: s, date: d, startMin: m, name });
+        setLast({ id: r.id, code: r.code, svcName: svcSel.name, min: svcSel.min, priceCents: svcSel.priceCents, date: d, startMin: m, name });
         setCopied(false);
         setView('success');
         return;
@@ -269,17 +270,18 @@ export function BookingApp() {
         <section className="mt-8">
           <h2 className="text-2xl">Servicios</h2>
           <ul className={`${card} mt-3 divide-y divide-line/70 !py-1`}>
-            {SERVICES.map((x) => (
+            {services.map((x) => (
               <li className="flex items-baseline justify-between gap-4 py-3.5" key={x.name}>
                 <div className="min-w-0">
                   <p className="font-medium">{x.name}</p>
                   <p className="text-sm text-stone-600">{x.min} min</p>
+                  {x.description ? <p className="text-sm text-stone-500">{x.description}</p> : null}
                 </div>
-                <p className="shrink-0 font-display text-xl text-plum">€{x.price}</p>
+                <p className="shrink-0 font-display text-xl text-plum">{money(x.priceCents)}</p>
               </li>
             ))}
           </ul>
-          <button className={`${btnPrimary} mt-4`} onClick={startBooking} type="button">
+          <button className={`${btnPrimary} mt-4`} disabled={!services.length} onClick={startBooking} type="button">
             Reservar cita
           </button>
         </section>
@@ -333,7 +335,7 @@ export function BookingApp() {
         <div aria-live="polite">
           {lkResult ? (
             <div className="mt-4">
-              <Summary date={lkResult.date} service={lkResult.service} startMin={lkResult.startMin} status={lkResult.status} />
+              <Summary date={lkResult.date} sv={{ name: lkResult.serviceName, min: lkResult.min, priceCents: lkResult.priceCents }} startMin={lkResult.startMin} status={lkResult.status} />
               <p className="mt-2 text-sm text-stone-600">
                 Para cambios o cancelaciones llamá al{' '}
                 <a className="font-medium text-brand" href={`tel:${PHONE_TEL}`}>
@@ -385,7 +387,7 @@ export function BookingApp() {
         </section>
 
         <div className="mt-4">
-          <Summary date={last.date} service={last.service} startMin={last.startMin} />
+          <Summary date={last.date} sv={{ name: last.svcName, min: last.min, priceCents: last.priceCents }} startMin={last.startMin} />
         </div>
         <p className="leading-relaxed">
           Stella te confirmará la cita por WhatsApp. Para cambios o cancelaciones llamá al{' '}
@@ -406,11 +408,18 @@ export function BookingApp() {
     );
 
   /* ------------------------------ Reserva (pasos) ----------------------------- */
-  const sv = SERVICES[s];
+  if (!svcSel)
+    return (
+      <div>
+        <button className={btn} onClick={() => go('home')} type="button">← Volver</button>
+        <p className={`${card} mt-4`}>Por ahora no hay servicios disponibles para reservar. Llamá a Stella: {PHONE}.</p>
+      </div>
+    );
+  const sv = svcSel;
   const bar = (label: string, disabled: boolean) => (
     <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-line/70 bg-paper/95 px-5 pt-3 pb-4 backdrop-blur">
       <p className="text-sm leading-snug text-stone-700">
-        <b>{sv.name}</b> · {sv.min} min · €{sv.price}
+        <b>{sv.name}</b> · {sv.min} min · {money(sv.priceCents)}
         {d ? ` · ${cap(formatDate(d))}` : ''}
         {m !== null ? ` · ${formatTime(m)} hs` : ''}
       </p>
@@ -453,21 +462,21 @@ export function BookingApp() {
         <>
           <h2 className="mt-5 text-3xl">¿Qué necesitás?</h2>
           <div className="mt-3 grid gap-2">
-            {SERVICES.map((x, i) => (
+            {services.map((x) => (
               <button
-                aria-pressed={s === i}
-                className={`flex w-full items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 text-left transition-colors hover:bg-blush ${ring} ${s === i ? selectedCls : 'border-line'}`}
-                key={x.name}
-                onClick={() => pickService(i)}
+                aria-pressed={svcSel.id === x.id}
+                className={`flex w-full items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 text-left transition-colors hover:bg-blush ${ring} ${svcSel.id === x.id ? selectedCls : 'border-line'}`}
+                key={x.id}
+                onClick={() => pickService(x.id)}
                 type="button"
               >
                 <span className="min-w-0">
                   {x.name}
                   <small className="block text-stone-600">
-                    {x.min} min · €{x.price}
+                    {x.min} min · {money(x.priceCents)}
                   </small>
                 </span>
-                <span aria-hidden className={`size-5 shrink-0 rounded-full border-2 ${s === i ? 'border-brand bg-brand shadow-[inset_0_0_0_3px_white]' : 'border-line'}`} />
+                <span aria-hidden className={`size-5 shrink-0 rounded-full border-2 ${svcSel.id === x.id ? 'border-brand bg-brand shadow-[inset_0_0_0_3px_white]' : 'border-line'}`} />
               </button>
             ))}
           </div>
@@ -580,7 +589,7 @@ export function BookingApp() {
         <>
           <h2 className="mt-5 text-3xl">Último paso: tus datos de contacto</h2>
           <div className="mt-3">
-            <Summary date={d} service={s} startMin={m} />
+            <Summary date={d} sv={svcSel} startMin={m} />
           </div>
           <form className={card} onSubmit={submit}>
             <label className="block text-sm font-medium">
