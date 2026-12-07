@@ -1,6 +1,6 @@
 'use server';
 
-import { and, between, eq, inArray } from 'drizzle-orm';
+import { and, between, eq, inArray, or } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
 import { db } from '@/db';
@@ -72,13 +72,16 @@ export async function createBooking(input: {
   return { ok: true, id, code };
 }
 
-/** Consulta pública: teléfono + código privado recibido al reservar. */
+/** Consulta pública: teléfono o código privado (basta uno de los dos). */
 export async function lookupBooking(phoneRaw: string, codeRaw: string): Promise<PublicBooking | null> {
   const phone = digits(phoneRaw ?? '');
   const code = String(codeRaw ?? '').trim().toUpperCase();
-  if (phone.length < 9 || code.length !== 6) return null;
+  const byPhone = phone.length >= 9 ? eq(bookings.phone, phone) : undefined;
+  const byCode = code.length === 6 ? eq(bookings.lookupCode, code) : undefined;
+  const match = byPhone && byCode ? or(byPhone, byCode) : byPhone ?? byCode;
+  if (!match) return null;
   const [r] = await db.select().from(bookings)
-    .where(and(eq(bookings.phone, phone), eq(bookings.lookupCode, code), inArray(bookings.status, ['Pendiente', 'Confirmada']))).limit(1);
+    .where(and(match, inArray(bookings.status, ['Pendiente', 'Confirmada']))).orderBy(bookings.date, bookings.startMin).limit(1);
   return r ? { service: r.service, date: r.date, startMin: r.startMin, status: r.status } : null;
 }
 

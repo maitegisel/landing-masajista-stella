@@ -205,8 +205,9 @@ export function BookingApp() {
     if (lkPending) return;
     setLkErr('');
     setLkResult(undefined);
-    if (lk.phone.replace(/\D/g, '').length < 9) return setLkErr('Ingresá el teléfono con el que reservaste.');
-    if (lk.code.trim().length !== 6) return setLkErr('El código de consulta tiene 6 caracteres.');
+    const hasPhone = lk.phone.replace(/\D/g, '').length >= 9;
+    const hasCode = lk.code.trim().length === 6;
+    if (!hasPhone && !hasCode) return setLkErr('Ingresá tu teléfono o tu código de consulta (6 caracteres).');
     setLkPending(true);
     try {
       setLkResult(await lookupBooking(lk.phone, lk.code));
@@ -294,30 +295,28 @@ export function BookingApp() {
         </button>
         <h2 className="mt-5 text-3xl">Consultá tu cita</h2>
         <p className="mt-1 text-stone-600">
-          Ingresá el teléfono con el que reservaste y el código de consulta de 6 caracteres que te mostramos al confirmar.
+          Buscá tu cita con el teléfono con el que reservaste o con el código de consulta de 6 caracteres. Alcanza con uno de los dos.
         </p>
         <form className={`${card} mt-4`} onSubmit={search}>
           <label className="block text-sm font-medium">
-            Teléfono
+            Teléfono (opcional si ponés el código)
             <input
               autoComplete="tel"
               className={field}
               inputMode="tel"
               onChange={(e) => setLk({ ...lk, phone: e.target.value })}
-              required
               type="tel"
               value={lk.phone}
             />
           </label>
           <label className="mt-4 block text-sm font-medium">
-            Código de consulta
+            Código de consulta (opcional si ponés el teléfono)
             <input
               autoCapitalize="characters"
               autoComplete="off"
               className={`${field} font-mono uppercase tracking-[0.3em]`}
               maxLength={6}
               onChange={(e) => setLk({ ...lk, code: e.target.value.toUpperCase() })}
-              required
               spellCheck={false}
               value={lk.code}
             />
