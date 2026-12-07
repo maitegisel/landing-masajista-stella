@@ -222,7 +222,7 @@ export function BookingApp() {
   if (view === 'home')
     return (
       <div>
-        <h1 className="text-center text-[34px] leading-tight sm:text-[40px]">SM Masajista</h1>
+        <h1 className="text-center text-[34px] leading-tight sm:text-[40px]">Stella Medina Masajista</h1>
         <p className="mt-1 text-center text-lg text-stone-700">Tu momento de bienestar y desconexión</p>
 
         <div
