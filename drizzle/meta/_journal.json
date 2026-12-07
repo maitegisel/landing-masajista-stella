@@ -22,6 +22,13 @@
       "when": 1796227559846,
       "tag": "0002_users_email",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796641554441,
+      "tag": "0003_lame_thing",
+      "breakpoints": true
     }
   ]
 }

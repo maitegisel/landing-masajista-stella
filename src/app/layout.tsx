@@ -22,14 +22,10 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// Fonts (design.md §1): `const heading = <Face>({ subsets: ['latin'], variable: '--font-heading' })` from
-// `next/font/google` (and `--font-body`), then both `.variable` classes in the <html> className below.
-const fonts = '';
-
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html className={fonts} lang="en">
-      <body className="flex min-h-dvh flex-col bg-white font-sans text-zinc-900 antialiased">
+    <html lang="es">
+      <body className="flex min-h-dvh flex-col bg-paper font-sans text-stone-900 antialiased">
         <SiteHeader />
         <div className="flex-1">{children}</div>
         <SiteFooter />

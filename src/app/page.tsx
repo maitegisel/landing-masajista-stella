@@ -1,10 +1,17 @@
-// The empty landing (plan 06 §2): the first prompt builds the real app. No sign-in links: an app has them only once
-// it has accounts (`accounts: true` in src/lib/site.ts puts them in the header).
+import type { Metadata } from 'next';
+
+import { BookingApp } from '@/components/booking-app';
+
+export const metadata: Metadata = {
+  title: 'Masajes en Godoy Cruz, Mendoza',
+  description:
+    'SM Masajista: masajes tailandeses, drenaje linfático, holísticos y reflexología con Stella en Godoy Cruz, Mendoza. Reservá tu cita online.',
+};
+
 export default function Home() {
   return (
-    <main className="mx-auto max-w-md px-6 py-[15vh]">
-      <h1 className="text-3xl font-semibold tracking-tight">Your app starts here</h1>
-      <p className="mt-3 text-zinc-600">Describe what you want to build and Totalum will build it.</p>
+    <main className="mx-auto max-w-[760px] px-5 pt-6 pb-4">
+      <BookingApp />
     </main>
   );
 }
