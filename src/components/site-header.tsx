@@ -28,13 +28,7 @@ export async function SiteHeader() {
               {l.label}
             </Link>
           ))}
-          {!site.accounts ? null : session ? (
-            <SignOutLink className={link} />
-          ) : (
-            <Link className={link} href="/login">
-              Ingresar
-            </Link>
-          )}
+          {site.accounts && session ? <SignOutLink className={link} /> : null}
         </nav>
       </div>
     </header>
